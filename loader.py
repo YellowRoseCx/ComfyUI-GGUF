@@ -470,6 +470,9 @@ def gguf_gemma3_tokenizer_loader(path):
 def gguf_clip_loader(path):
     sd, extra = gguf_sd_loader(path, is_text_model=True)
     arch = extra.get("arch_str", None)
+
+    model_options = {}
+
     if arch in {"t5", "t5encoder"}:
         temb_key = "token_embd.weight"
         if temb_key in sd and sd[temb_key].shape == (256384, 4096):
@@ -480,8 +483,10 @@ def gguf_clip_loader(path):
             sd[temb_key] = dequantize_tensor(sd[temb_key], dtype=torch.float16)
         sd = sd_map_replace(sd, T5_SD_MAP)
     elif arch in {"llama", "qwen2vl", "qwen3", "qwen3vl", "gemma3"}:
-        # TODO: pass model_options["vocab_size"] to loader somehow
         temb_key = "token_embd.weight"
+        if temb_key in sd:
+            model_options["vocab_size"] = sd[temb_key].shape[0]
+
         if temb_key in sd and sd[temb_key].shape[0] >= (64 * 1024):
             if arch == "llama" and sd[temb_key].shape == (131072, 5120):
                 # non-standard Comfy-Org tokenizer
@@ -498,9 +503,9 @@ def gguf_clip_loader(path):
             sd = sd_map_replace(sd, LLAMA_SD_MAP)
         if arch == "llama":
             sd = llama_permute(sd, 32, 8) # L3 / Mistral
-        if arch == "qwen2vl":
+        if arch in {"qwen2vl", "qwen3vl"}:
             vsd = gguf_mmproj_loader(path)
             sd.update(vsd)
     else:
         pass
-    return sd
+    return sd, model_options

@@ -222,24 +222,31 @@ class CLIPLoaderGGUF:
 
     def load_data(self, ckpt_paths):
         clip_data = []
+        model_options_extra = {}
         for p in ckpt_paths:
             if p.endswith(".gguf"):
-                sd = gguf_clip_loader(p)
+                sd, extra_opts = gguf_clip_loader(p)
+                model_options_extra.update(extra_opts)
             else:
                 sd = comfy.utils.load_torch_file(p, safe_load=True)
                 if "scaled_fp8" in sd: # NOTE: Scaled FP8 would require different custom ops, but only one can be active
                     raise NotImplementedError(f"Mixing scaled FP8 with GGUF is not supported! Use regular CLIP loader or switch model(s)\n({p})")
             clip_data.append(sd)
-        return clip_data
+        return clip_data, model_options_extra
 
-    def load_patcher(self, clip_paths, clip_type, clip_data):
+    def load_patcher(self, clip_paths, clip_type, clip_data_and_extra):
+        clip_data, model_options_extra = clip_data_and_extra
+        model_options = {
+            "custom_operations": GGMLOps,
+            "initial_device": comfy.model_management.text_encoder_offload_device()
+        }
+        if model_options_extra:
+            model_options.update(model_options_extra)
+
         clip = comfy.sd.load_text_encoder_state_dicts(
             clip_type = clip_type,
             state_dicts = clip_data,
-            model_options = {
-                "custom_operations": GGMLOps,
-                "initial_device": comfy.model_management.text_encoder_offload_device()
-            },
+            model_options = model_options,
             embedding_directory = folder_paths.get_folder_paths("embeddings"),
         )
         clip.patcher = GGUFModelPatcher.clone(clip.patcher)
@@ -248,7 +255,8 @@ class CLIPLoaderGGUF:
     def load_clip(self, clip_name, type="stable_diffusion"):
         clip_path = folder_paths.get_full_path("clip", clip_name)
         clip_type = getattr(comfy.sd.CLIPType, type.upper(), comfy.sd.CLIPType.STABLE_DIFFUSION)
-        return (self.load_patcher([clip_path], clip_type, self.load_data([clip_path])),)
+        clip_data, model_options_extra = self.load_data([clip_path])
+        return (self.load_patcher([clip_path], clip_type, (clip_data, model_options_extra)),)
 
 class DualCLIPLoaderGGUF(CLIPLoaderGGUF):
     @classmethod
@@ -270,7 +278,8 @@ class DualCLIPLoaderGGUF(CLIPLoaderGGUF):
         clip_path2 = folder_paths.get_full_path("clip", clip_name2)
         clip_paths = (clip_path1, clip_path2)
         clip_type = getattr(comfy.sd.CLIPType, type.upper(), comfy.sd.CLIPType.STABLE_DIFFUSION)
-        return (self.load_patcher(clip_paths, clip_type, self.load_data(clip_paths)),)
+        clip_data, model_options_extra = self.load_data(clip_paths)
+        return (self.load_patcher(clip_paths, clip_type, (clip_data, model_options_extra)),)
 
 class TripleCLIPLoaderGGUF(CLIPLoaderGGUF):
     @classmethod
@@ -292,7 +301,8 @@ class TripleCLIPLoaderGGUF(CLIPLoaderGGUF):
         clip_path3 = folder_paths.get_full_path("clip", clip_name3)
         clip_paths = (clip_path1, clip_path2, clip_path3)
         clip_type = getattr(comfy.sd.CLIPType, type.upper(), comfy.sd.CLIPType.STABLE_DIFFUSION)
-        return (self.load_patcher(clip_paths, clip_type, self.load_data(clip_paths)),)
+        clip_data, model_options_extra = self.load_data(clip_paths)
+        return (self.load_patcher(clip_paths, clip_type, (clip_data, model_options_extra)),)
 
 class QuadrupleCLIPLoaderGGUF(CLIPLoaderGGUF):
     @classmethod
@@ -316,7 +326,8 @@ class QuadrupleCLIPLoaderGGUF(CLIPLoaderGGUF):
         clip_path4 = folder_paths.get_full_path("clip", clip_name4)
         clip_paths = (clip_path1, clip_path2, clip_path3, clip_path4)
         clip_type = getattr(comfy.sd.CLIPType, type.upper(), comfy.sd.CLIPType.STABLE_DIFFUSION)
-        return (self.load_patcher(clip_paths, clip_type, self.load_data(clip_paths)),)
+        clip_data, model_options_extra = self.load_data(clip_paths)
+        return (self.load_patcher(clip_paths, clip_type, (clip_data, model_options_extra)),)
 
 NODE_CLASS_MAPPINGS = {
     "UnetLoaderGGUF": UnetLoaderGGUF,
@@ -326,4 +337,3 @@ NODE_CLASS_MAPPINGS = {
     "QuadrupleCLIPLoaderGGUF": QuadrupleCLIPLoaderGGUF,
     "UnetLoaderGGUFAdvanced": UnetLoaderGGUFAdvanced,
 }
-
