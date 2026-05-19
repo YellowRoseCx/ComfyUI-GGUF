@@ -302,11 +302,19 @@ class TripleCLIPLoaderGGUF(CLIPLoaderGGUF):
         # For LTXV, we merge the second (projection) and third (connector) state dicts so it resolves
         # as a 2-element tuple, hitting the correct LTXV loading logic and compatibility fallbacks.
         if hasattr(comfy.sd.CLIPType, 'LTXV') and clip_type == comfy.sd.CLIPType.LTXV:
-            if len(clip_data) == 3:
-                merged_dict = clip_data[1].copy()
-                merged_dict.update(clip_data[2])
-                clip_data = [clip_data[0], merged_dict]
-                clip_paths = (clip_path1, clip_path2) # Mask out third path so patcher doesn't get confused
+            if len(clip_data) == 3 and clip_data[1] is not clip_data[2]:
+                sd1 = clip_data[1]
+                sd2 = clip_data[2]
+
+                # Verify that we are indeed merging a projection and a connector before forcing the merge
+                has_proj = any(k.startswith("text_embedding_projection.") for k in sd1.keys() | sd2.keys())
+                has_conn = any("embeddings_connector." in k for k in sd1.keys() | sd2.keys())
+
+                if has_proj and has_conn:
+                    merged_dict = sd1.copy()
+                    merged_dict.update(sd2)
+                    clip_data = [clip_data[0], merged_dict]
+                    clip_paths = (clip_path1, clip_path2) # Mask out third path so patcher doesn't get confused
 
         return (self.load_patcher(clip_paths, clip_type, (clip_data, model_options_extra)),)
 
