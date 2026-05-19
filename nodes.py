@@ -294,7 +294,21 @@ class TripleCLIPLoaderGGUF(CLIPLoaderGGUF):
         clip_path3 = folder_paths.get_full_path("clip", clip_name3)
         clip_paths = (clip_path1, clip_path2, clip_path3)
         clip_type = getattr(comfy.sd.CLIPType, type.upper(), comfy.sd.CLIPType.STABLE_DIFFUSION)
-        return (self.load_patcher(clip_paths, clip_type, self.load_data(clip_paths)),)
+
+        # In this updated ComfyUI-GGUF codebase, load_data returns (clip_data, model_options_extra)
+        clip_data, model_options_extra = self.load_data(clip_paths)
+
+        # ComfyUI's text encoder loading strictly enforces SD3 for any 3-element clip_data list.
+        # For LTXV, we merge the second (projection) and third (connector) state dicts so it resolves
+        # as a 2-element tuple, hitting the correct LTXV loading logic and compatibility fallbacks.
+        if hasattr(comfy.sd.CLIPType, 'LTXV') and clip_type == comfy.sd.CLIPType.LTXV:
+            if len(clip_data) == 3:
+                merged_dict = clip_data[1].copy()
+                merged_dict.update(clip_data[2])
+                clip_data = [clip_data[0], merged_dict]
+                clip_paths = (clip_path1, clip_path2) # Mask out third path so patcher doesn't get confused
+
+        return (self.load_patcher(clip_paths, clip_type, (clip_data, model_options_extra)),)
 
 class QuadrupleCLIPLoaderGGUF(CLIPLoaderGGUF):
     @classmethod
@@ -320,7 +334,8 @@ class QuadrupleCLIPLoaderGGUF(CLIPLoaderGGUF):
         clip_path4 = folder_paths.get_full_path("clip", clip_name4)
         clip_paths = (clip_path1, clip_path2, clip_path3, clip_path4)
         clip_type = getattr(comfy.sd.CLIPType, type.upper(), comfy.sd.CLIPType.STABLE_DIFFUSION)
-        return (self.load_patcher(clip_paths, clip_type, self.load_data(clip_paths)),)
+        clip_data, model_options_extra = self.load_data(clip_paths)
+        return (self.load_patcher(clip_paths, clip_type, (clip_data, model_options_extra)),)
 
 NODE_CLASS_MAPPINGS = {
     "UnetLoaderGGUF": UnetLoaderGGUF,
